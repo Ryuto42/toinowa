@@ -40,11 +40,20 @@ describe('授業記録からの個別計画生成',()=>{
     await jobHandler('build_learning_plan')!({...job,kind:'build_learning_plan',payload:{studentId:'student',classroomId:'class'}});
     expect(mocks.run).toHaveBeenCalledOnce();expect(mocks.rpc).toHaveBeenCalledOnce();
   });
-  it('授業範囲・個別履歴・前の計画を渡し、注意点付きの未公開課題を保存する',async()=>{
+  it('授業範囲と個別履歴を渡し、前の計画は渡さずに注意点付きの未公開課題を保存する',async()=>{
     await jobHandler('prepare_lesson_student')!(job);
-    expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({lessonContext:expect.stringContaining('文章題は未習'),masterySummary:'模試・過去の説明と先生の修正',previousPlan:expect.stringContaining('前の計画')}),expect.objectContaining({studentId:'student'}));
+    // 前の計画を渡すと、その科目が授業内容より優先されてしまう
+    expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({lessonContext:expect.stringContaining('文章題は未習'),masterySummary:'模試・過去の説明と先生の修正',previousPlan:''}),expect.objectContaining({studentId:'student'}));
     expect(mocks.inserts[0]).toMatchObject({classroom_id:'class',preparation_id:'prep',supersedes_plan_id:'prior',review_notes:expect.arrayContaining([expect.stringContaining('30分')])});
     expect(mocks.rpc).toHaveBeenCalledWith('create_explanation_work',expect.objectContaining({p_publish:false,p_student:'student',p_content:'一次関数\n傾きと切片。文章題は未習。',p_due_at:'2026-09-22T10:00:00Z'}));
+  });
+  it('評価後の次回案では、前の計画を単元・ねらい・理由だけに縮めて渡す',async()=>{
+    mocks.responses.set('student_profiles',[{grade:'中学2年',daily_time_limit_min:30,exam_results:'一次関数の設問で2問不正解'}]);
+    mocks.responses.set('learning_plans',[{id:'prior',tasks:[{concept:'傾き',goal:'意味を説明',prompt:'長いお題の全文'.repeat(50),difficulty:2}],rationale:'前の計画'},null,null,plan]);
+    await jobHandler('build_learning_plan')!({...job,kind:'build_learning_plan',payload:{studentId:'student',classroomId:'class'}});
+    const previousPlan=mocks.run.mock.calls[0][0].previousPlan as string;
+    expect(previousPlan).toContain('傾き'); expect(previousPlan).toContain('前の計画');
+    expect(previousPlan).not.toContain('長いお題の全文');
   });
   it('別クラスの難易度ではなく、このクラスの直近評価から段階を調整する',async()=>{
     mocks.history.mockResolvedValue({text:'直近評価',feedbackUsed:1,latestDifficulty:4});

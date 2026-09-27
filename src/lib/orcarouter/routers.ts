@@ -1,5 +1,6 @@
 import 'server-only';
-import { MODEL_TIER } from '@/lib/shared/env.server';
+import { MODEL_TIER, serverEnv } from '@/lib/shared/env.server';
+import { GROQ_MODELS } from './groq';
 
 /**
  * 用途別のルーターキー。設計書15.2の Named Router 案に対応する。
@@ -66,11 +67,16 @@ export const EMBEDDING_DIMS = 1536;
 
 export const TIER: ModelTier = MODEL_TIER;
 
+/** Groq には Named Router も連鎖指定も無い。用途に関わらず同じ2段を使う。 */
+export const IS_GROQ = serverEnv.AI_PROVIDER === 'groq';
+const GROQ_CHAIN = [GROQ_MODELS.text, GROQ_MODELS.textSpare];
+
 export function primaryModel(router: RouterKey): string {
-  return PRIMARY[TIER][router];
+  return IS_GROQ ? GROQ_CHAIN[0] : PRIMARY[TIER][router];
 }
 
 export function fallbackModels(router: RouterKey): string[] {
+  if (IS_GROQ) return GROQ_CHAIN;
   // extra_body.models は最大5件。超過分は黙って切り捨てられるので明示的に切る。
   return FALLBACK_CHAIN[TIER][router].slice(0, 5);
 }

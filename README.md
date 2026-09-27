@@ -4,7 +4,7 @@
 
 先生が資料を渡す → AIが個別案を準備 → 先生が承認・配信 → 生徒が説明 → AIが分析・次回案を準備、という流れです。クラス単位の授業にも、生徒を直接指定する個別指導にも対応します。
 
-[AI HACK 2026](https://aihackathon.jp/)（テーマ: 業務を自律化するAIエージェント）への提出作品です。AIの呼び出しには[OrcaRouter](https://www.orcarouter.ai/ja)を使用しています。
+[AI HACK 2026](https://aihackathon.jp/)（テーマ: 業務を自律化するAIエージェント）への提出作品です。AIの呼び出しには[OrcaRouter](https://www.orcarouter.ai/ja)を使用しています。審査期間後は、無料で運用を続けるため[Groq](https://groq.com/)でも動くようにしました（[AIの接続先](#aiの接続先)）。
 
 - **公開URL**：https://toinowa.vercel.app
 - **[開発記事](docs/qiita-article.md)**：課題・設計思想・実測・セキュリティ・自律性の線引きをまとめた本編です。
@@ -16,7 +16,7 @@
 
 ## 起動
 
-Next.js 16 / React 19 / TypeScript / Tailwind CSS 4 / Supabase / OrcaRouterを使用しています。
+Next.js 16 / React 19 / TypeScript / Tailwind CSS 4 / Supabase / OrcaRouter または Groq を使用しています。
 
 ```bash
 npm ci
@@ -41,4 +41,4 @@ npm run lint
 npm run build
 ```
 
-`npm run test:db`で権限とDB処理、起動後の`npm run test:smoke`で実際のAIを含む一連の処理を検証できます。後者はAPI費用が発生します。
+`npm run test:db`で権限とDB処理、起動後の`npm run test:smoke`で実際のAIを含む一連の処理を検証できます。後者はOrcaRouterではAPI費用が発生します。

@@ -2,7 +2,7 @@ import { requireRole } from '@/lib/auth/guard';
 import { adminDb } from '@/lib/database/admin';
 import { ModelControl, type ModelRow } from '@/components/admin/model-control';
 import { MODEL_TIER, serverEnv } from '@/lib/shared/env.server';
-import { EMBEDDING_MODEL, FALLBACK_CHAIN, PRIMARY } from '@/lib/orcarouter/routers';
+import { EMBEDDING_MODEL, FALLBACK_CHAIN, IS_GROQ, PRIMARY, fallbackModels, type RouterKey } from '@/lib/orcarouter/routers';
 import { modelsForClass, type ModelClass } from '@/lib/orcarouter/selection';
 
 const ROUTER_LABELS: Record<string, string> = {
@@ -43,12 +43,18 @@ export async function ModelStatus() {
 
   // 難易度別の連鎖（modelsForClass）も呼び出し対象になる。
   // ここを入れないと、実際に動いているのに一覧に出ないモデルが生まれる。
-  const configured = [...new Set([
-    ...Object.values(PRIMARY[tier]),
-    ...Object.values(FALLBACK_CHAIN[tier]).flat(),
-    ...CLASSES.flatMap((kind) => modelsForClass(kind, serverEnv)),
-    EMBEDDING_MODEL,
-  ])];
+  // Groq で動かしているときは、実際に呼ぶ Groq のモデルだけを並べる。OrcaRouter 用の名前は呼ばれない。
+  const configured = [...new Set(IS_GROQ
+    ? [
+        ...(Object.keys(PRIMARY[tier]) as RouterKey[]).flatMap((router) => fallbackModels(router)),
+        ...CLASSES.flatMap((kind) => modelsForClass(kind, serverEnv)),
+      ]
+    : [
+        ...Object.values(PRIMARY[tier]),
+        ...Object.values(FALLBACK_CHAIN[tier]).flat(),
+        ...CLASSES.flatMap((kind) => modelsForClass(kind, serverEnv)),
+        EMBEDDING_MODEL,
+      ])];
 
   const rows: ModelRow[] = configured.map((model) => ({
     model,

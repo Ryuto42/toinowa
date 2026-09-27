@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 const mocks = vi.hoisted(() => {
@@ -37,6 +37,7 @@ vi.mock('@/lib/orcarouter/routers', () => ({
 
 import { SafetyBlocked } from '@/lib/orcarouter/errors';
 import { callModel } from '@/lib/orcarouter/call';
+import { serverEnv } from '@/lib/shared/env.server';
 
 const trace = {
   traceId: '00000000-0000-0000-0000-000000000001',
@@ -260,5 +261,46 @@ describe('AI cost and output safeguards', () => {
     expect(result.data).toBe('先生の確認待ち'); expect(result.meta.degraded).toBe(true);
     expect(result.meta.attempts.every(attempt => attempt.outcome === 'error')).toBe(true);
     expect(mocks.create.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
+  describe('Groq の無料枠', () => {
+    const env = serverEnv as { AI_PROVIDER?: string };
+    beforeEach(() => { env.AI_PROVIDER = 'groq'; });
+    afterEach(() => { delete env.AI_PROVIDER; vi.useRealTimers(); });
+
+    it('厳格スキーマを使わず、推論を短くし、出力上限を1分の枠に収める', async () => {
+      mocks.create.mockReturnValueOnce(queuedResponse(okResponse('{"answer":"ok"}')));
+      const result = await callModel({ router: 'curriculum', modelClass: 'advanced', agentName: 'curriculum', requestType: 'plan', schema: z.object({ answer: z.string() }), maxOutputTokens: 4500,
+        messages: [{ role: 'user', content: 'あ'.repeat(5000) }], trace });
+      const body = mocks.create.mock.calls[0][0];
+      expect(body.model).toBe('openai/gpt-oss-120b');
+      expect(body.response_format.json_schema.strict).toBe(false);
+      expect(body.reasoning_effort).toBe('low');
+      expect(body.max_tokens).toBeLessThan(4500);
+      expect(body.extra_body).toBeUndefined();
+      // 無料枠なので費用は0として記録する
+      expect(result.meta.costUsd).toBe(0);
+      expect(result.meta.unpricedAttempts).toBe(0);
+    });
+
+    it('上限に当たったら同じモデルを叩き直さず、別勘定の20bへ移る', async () => {
+      mocks.create.mockReturnValueOnce({ withResponse: vi.fn().mockRejectedValue({ status: 429 }) })
+        .mockReturnValueOnce(queuedResponse(okResponse('recovered')));
+      const result = await callModel({ router: 'studentChat', agentName: 'learning-support', requestType: 'chat', messages: [{ role: 'user', content: 'test' }], trace });
+      expect(result.data).toBe('recovered');
+      // routers はこのファイルでモックしている。本物の Groq 用の段は groq.test.ts で確かめる。
+      expect(mocks.create.mock.calls.map(call => call[0].model)).toEqual(['model/primary', 'model/fallback']);
+      expect(result.meta.rateLimited).toBe(true);
+    });
+
+    it('最後の段で上限に当たったら retry-after だけ待って1回やり直す', async () => {
+      mocks.create.mockReturnValueOnce({ withResponse: vi.fn().mockRejectedValue({ status: 429, headers: new Headers({ 'retry-after': '0.01' }) }) })
+        .mockReturnValueOnce(queuedResponse(okResponse('{"text":"読めた","uncertainties":[]}')));
+      const result = await callModel({ router: 'curriculum', modelClass: 'vision', agentName: 'lesson-analysis', requestType: 'extract_lesson', schema: z.object({ text: z.string(), uncertainties: z.array(z.string()) }),
+        messages: [{ role: 'user', content: 'test' }], trace });
+      expect(result.data.text).toBe('読めた');
+      expect(mocks.create.mock.calls.map(call => call[0].model)).toEqual(['qwen/qwen3.8-27b', 'qwen/qwen3.8-27b']);
+      expect(mocks.create.mock.calls[0][0].reasoning_effort).toBe('none');
+    });
   });
 });

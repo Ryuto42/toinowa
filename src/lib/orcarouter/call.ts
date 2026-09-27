@@ -16,6 +16,7 @@ import { fallbackModels, primaryModel, TIER } from './routers';
 import { modelsForClass } from './selection';
 import { reportSafetyBlock } from '@/lib/security/escalate';
 import { estimateCostUsd } from './pricing';
+import { groqOutputLimit, groqReasoning, retryAfterMs } from './groq';
 import { recordRun } from './record';
 import type { AttemptRecord, CallMeta, CallOptions, CallResult } from './types';
 
@@ -262,6 +263,7 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
     recordTerminal('error', 'model_policy_unavailable');
     throw error;
   }
+  const groq = serverEnv.AI_PROVIDER === 'groq';
   const selected = opts.modelClass ? modelsForClass(opts.modelClass, serverEnv) : null;
   const primary = selected?.[0] ?? primaryModel(opts.router);
   const chain = (selected ?? fallbackModels(opts.router)).filter((m) => !disabled.has(m));
@@ -270,10 +272,12 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
   const ladder: Rung[] = [];
   if (!disabled.has(primary)) {
     ladder.push({ model: primary, useChain: false });
-    if (!selected) ladder.push({ model: primary, useChain: false });
+    // 同じモデルへの即時再試行は、分単位の上限がある Groq では枠を無駄にするだけなので入れない。
+    if (!selected && !groq) ladder.push({ model: primary, useChain: false });
   }
-  if (selected) {
+  if (selected || groq) {
     // 用途別ルーティングは遅いautoを再び呼ばず、別モデルへ直接切り替える。
+    // Groq には連鎖指定（extra_body.route）が無いので、同じく1段ずつ自前で降りる。
     for (const model of chain.filter(model => model !== primary)) ladder.push({ model, useChain: false });
   } else if (chain.length > 0) {
     ladder.push({ model: chain[0], useChain: true });
@@ -294,6 +298,8 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
     const { model, useChain } = ladder[rung];
     if (rung > 0 && model !== ladder[rung - 1].model) fallbackCount += 1;
     let messages = opts.messages;
+    // 無料枠の分単位の上限に当たったとき、最後の段だけは指定秒数待って1回やり直す。
+    let waitedForQuota = false;
 
     // 構造化出力の修復は「そのモデルの中で」1回だけ
     for (let repair = 0; repair <= (opts.schema && opts.modelClass !== 'exam' ? 1 : 0); repair++) {
@@ -315,7 +321,11 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
             messages: messages as never,
             // OrcaRouterの互換エンドポイントと実測スクリプトが共通で受け付ける
             // OpenAI標準のフィールドを使う。推論トークンもこの上限に含まれる。
-            max_tokens: opts.maxOutputTokens ?? 1500,
+            // Groq の無料枠は1分8,000トークン。入力と出力上限の合計が超えると弾かれるので出力側を削る。
+            max_tokens: groq
+              ? groqOutputLimit(messages as never, opts.maxOutputTokens ?? 1500)
+              : opts.maxOutputTokens ?? 1500,
+            ...(groq ? groqReasoning(model) : {}),
             ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
             ...(opts.schema
               ? {
@@ -323,7 +333,9 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
                     type: 'json_schema',
                     json_schema: {
                       name: 'result',
-                      strict: true,
+                      // Groq の strict は「全項目必須・default不可」で既存スキーマの多くが通らない。
+                      // 形はスキーマで誘導し、検証と修復はこちらの Zod で行う。
+                      strict: !groq,
                       schema: z.toJSONSchema(opts.schema, { io: 'output' }) as never,
                     },
                   },
@@ -370,7 +382,9 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
         const attemptAudioTokens = usage?.prompt_tokens_details?.audio_tokens ?? 0;
         audioInputTokens += attemptAudioTokens;
         const observedCost = usage?.cost_usd;
-        if (typeof observedCost === 'number' && Number.isFinite(observedCost) && observedCost >= 0) {
+        if (groq) {
+          // 無料枠なので費用は発生しない。単価表も無いので見積もりもしない。
+        } else if (typeof observedCost === 'number' && Number.isFinite(observedCost) && observedCost >= 0) {
           costUsd += observedCost;
         } else {
           // 音声を含む応答には cost_usd が付かない（実測）。
@@ -470,6 +484,17 @@ export async function callModel<S extends z.ZodTypeAny | undefined = undefined>(
             agentRunId: runId,
           });
           throw blocked;
+        }
+
+        // 最後の段で分単位の上限に当たったら、指定された秒数だけ待って同じモデルでやり直す。
+        // 途中の段なら別勘定の次のモデルへ移るほうが早い。
+        const wait = groq && quota && !waitedForQuota && rung === ladder.length - 1 ? retryAfterMs(err) : null;
+        const left = budget.total - (performance.now() - t0);
+        if (wait !== null && wait <= 20_000 && wait < left - 5_000) {
+          waitedForQuota = true;
+          await new Promise((r) => setTimeout(r, wait));
+          repair -= 1;
+          continue;
         }
 
         // このモデルでは無理。次の段へ

@@ -28,8 +28,14 @@ const schema = z.object({
   AI_DAILY_BUDGET_USD: z.coerce.number().positive().default(1.0),
   // 生徒1人あたりの1日上限。1人の連投で学校全体の枠を使い切らせない。
   AI_STUDENT_DAILY_BUDGET_USD: z.coerce.number().positive().default(0.2),
-  ORCAROUTER_API_KEY: z.string().startsWith('sk-orca-'),
+  // --- AIの接続先 ---------------------------------------------------------
+  // orcarouter … 有料クレジットで動かす元の構成
+  // groq       … 無料枠で動かす構成。モデルは selection.ts / routers.ts の Groq 用の段を使う
+  AI_PROVIDER: z.enum(['orcarouter', 'groq']).default('orcarouter'),
+  ORCAROUTER_API_KEY: z.string().default(''),
   ORCAROUTER_BASE_URL: z.url().default('https://api.orcarouter.ai/v1'),
+  GROQ_API_KEY: z.string().default(''),
+  GROQ_BASE_URL: z.url().default('https://api.groq.com/openai/v1'),
 
   // --- Supabase -----------------------------------------------------------
   // この値を読んでよいのは src/lib/database/admin.ts だけ（CIで検査する）
@@ -46,6 +52,14 @@ const schema = z.object({
   VAPID_PUBLIC_KEY: optional,
   VAPID_PRIVATE_KEY: optional,
   VAPID_SUBJECT: optional,
+}).superRefine((env, ctx) => {
+  // 使う接続先のキーだけを必須にする。もう片方は空でよい。
+  if (env.AI_PROVIDER === 'orcarouter' && !env.ORCAROUTER_API_KEY.startsWith('sk-orca-')) {
+    ctx.addIssue({ code: 'custom', path: ['ORCAROUTER_API_KEY'], message: 'sk-orca- で始まるキーが必要です' });
+  }
+  if (env.AI_PROVIDER === 'groq' && !env.GROQ_API_KEY.startsWith('gsk_')) {
+    ctx.addIssue({ code: 'custom', path: ['GROQ_API_KEY'], message: 'gsk_ で始まるキーが必要です' });
+  }
 });
 
 const parsed = schema.safeParse(process.env);
