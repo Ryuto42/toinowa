@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { authErrorResponse, AuthRequiredError, ForbiddenError } from '@/lib/auth/errors';
 import { BudgetExceeded, SafetyBlocked, SchemaRepairFailed } from '@/lib/orcarouter/errors';
+import { isCrossSiteRequest } from './origin';
 
 export class ApiInputError extends Error {
   readonly status: number;
@@ -21,10 +22,14 @@ export class TooManyRequests extends Error {
 }
 
 
-export async function parseJson<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+export async function parseJson<T>(request: Request, schema: z.ZodType<T>, maxBytes = 12 * 1024 * 1024): Promise<T> {
+  if (isCrossSiteRequest(request)) throw new ApiInputError('別のサイトからの送信は受け付けません', 403);
+  // text/plain のフォーム送信はプリフライト無しで飛んでくる。JSON 以外は受け取らない。
+  if (!/^application\/json\s*(?:;|$)/i.test(request.headers.get('content-type') ?? '')) {
+    throw new ApiInputError('Content-Type は application/json にしてください', 415);
+  }
   // Content-Lengthだけに依存せずストリームの実サイズも制限する。
-  // 画像8枚の既存上限を含めて12MiB。無制限のJSONパースを避ける。
-  const maxBytes = 12 * 1024 * 1024;
+  // 既定は画像8枚の既存上限を含めて12MiB。無制限のJSONパースを避ける。
   if (Number(request.headers.get('content-length')) > maxBytes) throw new ApiInputError('入力サイズが上限を超えています', 413);
   let value: unknown;
   const reader = request.body?.getReader();

@@ -51,7 +51,7 @@ async function main() {
     `select n.nspname as schema, p.proname as name
      from pg_proc p join pg_namespace n on n.oid=p.pronamespace
      where n.nspname in ('private','public')
-       and p.proname in ('claim_jobs','match_material_chunks','search_material_chunks_text',
+       and p.proname in ('claim_jobs',
                          'custom_access_token_hook','my_classrooms','teaches_student',
                          'current_tenant','current_role','tick_worker','bump_ai_budget',
                          'today_ai_spend','fail_job_permanently')

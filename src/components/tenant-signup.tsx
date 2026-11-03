@@ -2,14 +2,13 @@
 
 import { FormEvent, useState } from 'react';
 
-interface Issued { code: string; email: string; initialPassword: string }
+export interface Issued { code: string; email: string; initialPassword: string }
 
 /**
  * ログイン画面からの所属の新規申請。
  *
- * 初期パスワードは**この画面でしか表示されない**。
- * サーバーは生成時にしか平文を持たず、以後は取り出せない。
- * そのことを画面上でも明記し、閉じる操作を押しにくくしている。
+ * ここでは確認メールを送るだけ。所属は、メールのリンク先（/signup/confirm）で作られる。
+ * 送信の成否はメールの登録有無などを漏らさないよう、画面上は常に同じ案内を出す。
  */
 export function TenantSignup() {
   const [open, setOpen] = useState(false);
@@ -17,16 +16,14 @@ export function TenantSignup() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [issued, setIssued] = useState<Issued | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [sent, setSent] = useState(false);
 
   function close() {
     setOpen(false);
-    setIssued(null);
+    setSent(false);
     setError(null);
     setEmail('');
     setCode('');
-    setCopied(false);
   }
 
   async function submit(event: FormEvent) {
@@ -39,28 +36,16 @@ export function TenantSignup() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), code: code.trim().toLowerCase() }),
       });
-      const result = await response.json() as Partial<Issued> & { message?: string };
-      if (!response.ok || !result.initialPassword) {
+      const result = await response.json() as { ok?: boolean; message?: string };
+      if (!response.ok || !result.ok) {
         setError(result.message ?? '申請できませんでした。入力内容を確認してください。');
         return;
       }
-      setIssued(result as Issued);
+      setSent(true);
     } catch {
       setError('通信に失敗しました。時間を置いてもう一度お試しください。');
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function copy() {
-    if (!issued) return;
-    try {
-      await navigator.clipboard.writeText(
-        `所属コード: ${issued.code}\nメールアドレス: ${issued.email}\n初期パスワード: ${issued.initialPassword}`,
-      );
-      setCopied(true);
-    } catch {
-      setError('コピーできませんでした。手で控えてください。');
     }
   }
 
@@ -75,26 +60,19 @@ export function TenantSignup() {
   }
 
   return <div className="mt-7 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 sm:p-6">
-    {issued ? <div>
-      <p className="text-sm font-bold text-emerald-800">所属を作成しました</p>
+    {sent ? <div>
+      <p className="text-sm font-bold text-emerald-800">確認メールを送りました</p>
       <p className="mt-2 text-sm leading-6 text-slate-700">
-        下のログイン情報でログインしてください。<b>初期パスワードはこの画面を閉じると二度と表示できません。</b>
-        最初のログインのあと、自分のパスワードへの変更が必要です。
+        申請を受け付けました。登録できる内容であれば、入力したアドレスに確認メールが届きます。
+        メールのリンクを開くと所属が作成され、初期パスワードが表示されます。
       </p>
-      <dl className="mt-4 space-y-2 rounded-xl bg-white p-4 text-sm">
-        <div className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">所属コード</dt><dd className="font-bold">{issued.code}</dd></div>
-        <div className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">メールアドレス</dt><dd className="min-w-0 break-all font-bold">{issued.email}</dd></div>
-        <div className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">初期パスワード</dt><dd className="min-w-0 break-all font-mono font-bold">{issued.initialPassword}</dd></div>
-      </dl>
-      {error ? <p role="alert" className="mt-3 text-sm font-bold text-rose-700">{error}</p> : null}
-      <div className="mt-4 flex flex-wrap gap-2">
-        <button type="button" onClick={copy} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-800">
-          {copied ? 'コピーしました' : 'ログイン情報をコピー'}
-        </button>
-        <button type="button" onClick={close} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:border-slate-400">
-          控えたので閉じる
-        </button>
-      </div>
+      <p className="mt-2 text-xs leading-5 text-slate-500">
+        数分たっても届かない場合は、迷惑メールフォルダを確認してください。それでも届かないときは、
+        そのアドレスが登録済みか、所属コードがすでに使われている可能性があります。別のコードで申請し直してください。
+      </p>
+      <button type="button" onClick={close} className="mt-4 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:border-slate-400">
+        閉じる
+      </button>
     </div> : <form onSubmit={submit}>
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -119,5 +97,50 @@ export function TenantSignup() {
         {busy ? '確認中…' : '申請する'}
       </button>
     </form>}
+  </div>;
+}
+
+/**
+ * 確認後に発行されたログイン情報。
+ *
+ * 初期パスワードは**この画面でしか表示されない**。
+ * サーバーは生成時にしか平文を持たず、以後は取り出せない。
+ * そのことを画面上でも明記し、閉じる操作を押しにくくしている。
+ */
+export function IssuedCredentials({ issued, onDone }: { issued: Issued; onDone: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(
+        `所属コード: ${issued.code}\nメールアドレス: ${issued.email}\n初期パスワード: ${issued.initialPassword}`,
+      );
+      setCopied(true);
+    } catch {
+      setError('コピーできませんでした。手で控えてください。');
+    }
+  }
+
+  return <div>
+    <p className="text-sm font-bold text-emerald-800">所属を作成しました</p>
+    <p className="mt-2 text-sm leading-6 text-slate-700">
+      下のログイン情報でログインしてください。<b>初期パスワードはこの画面を閉じると二度と表示できません。</b>
+      最初のログインのあと、自分のパスワードへの変更が必要です。
+    </p>
+    <dl className="mt-4 space-y-2 rounded-xl bg-white p-4 text-sm">
+      <div className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">所属コード</dt><dd className="font-bold">{issued.code}</dd></div>
+      <div className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">メールアドレス</dt><dd className="min-w-0 break-all font-bold">{issued.email}</dd></div>
+      <div className="flex gap-3"><dt className="w-28 shrink-0 text-slate-500">初期パスワード</dt><dd className="min-w-0 break-all font-mono font-bold">{issued.initialPassword}</dd></div>
+    </dl>
+    {error ? <p role="alert" className="mt-3 text-sm font-bold text-rose-700">{error}</p> : null}
+    <div className="mt-4 flex flex-wrap gap-2">
+      <button type="button" onClick={copy} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-800">
+        {copied ? 'コピーしました' : 'ログイン情報をコピー'}
+      </button>
+      <button type="button" onClick={onDone} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 transition hover:border-slate-400">
+        控えたのでログインへ
+      </button>
+    </div>
   </div>;
 }

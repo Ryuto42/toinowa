@@ -1,0 +1,38 @@
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-key-usage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # service role キーを読んでよいのは src/lib/database/admin.ts だけ（env.server.ts は検証スキーマの定義）。
+      - name: SUPABASE_SECRET_KEY の参照箇所を検査
+        run: |
+          hits=$(grep -rn "SUPABASE_SECRET_KEY" src | grep -v -e '^src/lib/database/admin\.ts:' -e '^src/lib/shared/env\.server\.ts:' || true)
+          if [ -n "$hits" ]; then
+            echo "$hits"
+            echo "::error::SUPABASE_SECRET_KEY は src/lib/database/admin.ts 以外から参照しないでください"
+            exit 1
+          fi
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: false

@@ -70,6 +70,16 @@ async function assertBudget(tenantId: string, accruedCost = 0, studentId?: strin
   }
   if (spent + accruedCost >= limit) throw new BudgetExceeded(tenantId, spent + accruedCost, limit);
 
+  // 全テナント合計の上限。所属は誰でも作れるので、所属単位の枠を束ねて使い切られないようにする。
+  const total = await adminDb().rpc('today_total_ai_spend');
+  const totalSpent = Number(total.data);
+  if (total.error || total.data == null || !Number.isFinite(totalSpent) || totalSpent < 0) {
+    throw new Error('AI利用額を確認できませんでした');
+  }
+  if (totalSpent + accruedCost >= serverEnv.AI_GLOBAL_DAILY_BUDGET_USD) {
+    throw new BudgetExceeded(tenantId, totalSpent + accruedCost, serverEnv.AI_GLOBAL_DAILY_BUDGET_USD);
+  }
+
   // 生徒単位の上限。テナント枠だけだと、1人の連投で学校全体が止まる。
   if (!studentId) return;
   const perStudent = await adminDb().rpc('today_student_ai_spend', { p_tenant: tenantId, p_student: studentId });

@@ -11,7 +11,7 @@ import { POST } from '@/app/api/admin/exam-analyses/[id]/route';
 const id='00000000-0000-4000-8000-000000000001';
 const proposal={ text:'数学 50/100 全国偏差値45', learningGoal:'基礎を復習', weakAreas:'数学', dailyTimeLimitMin:20, rationale:'確認済み', uncertainties:[] };
 const route={ params:Promise.resolve({ id }) };
-function request(body:unknown) { return new Request('http://localhost/api/admin/exam-analyses/'+id, { method:'POST', body:JSON.stringify(body) }); }
+function request(body:unknown) { return new Request('http://localhost/api/admin/exam-analyses/'+id, { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify(body) }); }
 beforeEach(() => { vi.clearAllMocks(); mocks.query.maybeSingle.mockReset(); mocks.role.mockResolvedValue({ tenantId:'tenant', userId:'admin' }); });
 describe('exam review approval boundary', () => {
   it('requires explicit confirmation and performs no write when absent', async () => {

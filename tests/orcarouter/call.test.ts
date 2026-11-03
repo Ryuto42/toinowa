@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/shared/env.server', () => ({
-  serverEnv: { AI_DAILY_BUDGET_USD: 1 },
+  serverEnv: { AI_DAILY_BUDGET_USD: 1, AI_GLOBAL_DAILY_BUDGET_USD: 10 },
 }));
 vi.mock('@/lib/database/admin', () => ({ adminDb: mocks.adminDb }));
 vi.mock('@/lib/orcarouter/client', () => ({

@@ -28,6 +28,8 @@ const schema = z.object({
   AI_DAILY_BUDGET_USD: z.coerce.number().positive().default(1.0),
   // 生徒1人あたりの1日上限。1人の連投で学校全体の枠を使い切らせない。
   AI_STUDENT_DAILY_BUDGET_USD: z.coerce.number().positive().default(0.2),
+  // 全テナント合計の1日上限。誰でも所属を作れるので、所属ごとの枠を束ねた使い切りを止める。
+  AI_GLOBAL_DAILY_BUDGET_USD: z.coerce.number().positive().default(10.0),
   // --- AIの接続先 ---------------------------------------------------------
   // orcarouter … 有料クレジットで動かす元の構成
   // groq       … 無料枠で動かす構成。モデルは selection.ts / routers.ts の Groq 用の段を使う

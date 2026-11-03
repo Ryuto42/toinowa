@@ -143,6 +143,19 @@ run('RLS の境界', () => {
     )).rejects.toThrow();
   });
 
+  it('生徒は回答を直接書き込めない（提出はAPIだけが書く）', async () => {
+    await asUser(ids.studentA, ids.tenantA, 'student');
+    await expect(db.query(
+      "insert into public.answers(tenant_id,student_id,assignment_id,question_id,raw_answer) values($1,$2,$3,(select id from public.questions limit 1),'x')",
+      [ids.tenantA, ids.studentA, ids.assignmentA],
+    )).rejects.toThrow();
+  });
+
+  it('生徒は設定以外のプロフィール列を書き換えられない', async () => {
+    await asUser(ids.studentA, ids.tenantA, 'student');
+    await expect(db.query('update public.student_profiles set streak_days = 999 where user_id = $1', [ids.studentA])).rejects.toThrow();
+  });
+
   it('担当している先生は自分のクラスの課題と評価を読める', async () => {
     await asUser(ids.teacherA, ids.tenantA, 'teacher');
     expect(await countVisible('assignments', 'id = $1', [ids.assignmentA])).toBe(1);
