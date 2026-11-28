@@ -18,6 +18,28 @@ function ensureConfigured(): boolean {
   return true;
 }
 
+const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com'];
+const PUSH_HOST_SUFFIXES = ['.push.apple.com', '.notify.windows.com'];
+
+/**
+ * ブラウザの Push サービスの宛先か。
+ *
+ * 購読の endpoint にはサーバーが POST するので、任意のURLを許すと
+ * 内部ネットワークや第三者への送信の踏み台になる（SSRF）。
+ * 登録時と送信直前の両方で確かめる。
+ */
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.port !== '' || url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  return PUSH_HOSTS.includes(host) || PUSH_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
 /**
  * 1件の通知をその生徒の端末へ届ける。
  *
@@ -48,6 +70,10 @@ export async function pushToStudent(input: {
   let delivered = false;
   const expired: string[] = [];
   await Promise.all(subscriptions.data.map(async (subscription) => {
+    if (!isAllowedPushEndpoint(subscription.endpoint)) {
+      expired.push(subscription.id);
+      return;
+    }
     try {
       await webpush.sendNotification({
         endpoint: subscription.endpoint,

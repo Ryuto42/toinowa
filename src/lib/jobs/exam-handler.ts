@@ -5,11 +5,13 @@ import { adminDb } from '@/lib/database/admin';
 import { callModel } from '@/lib/orcarouter/call';
 import { applyExamAnalysis } from '@/lib/materials/apply-exam-analysis';
 import { examPageSchema, examPageMessages, validateExamPage, buildExamProposal, EXAM_EXTRACTION_MAX_TOKENS } from '@/lib/materials/exam-extraction';
-import { isRetryable, SafetyBlocked, BudgetExceeded } from '@/lib/orcarouter/errors';
+import { isQuotaError, isRetryable, SafetyBlocked, BudgetExceeded } from '@/lib/orcarouter/errors';
 import { preCheck, postCheck } from '@/lib/security/guard';
 import type { Json } from '@/lib/database/types';
 
-const checkpointSchema = z.object({ protocol: z.literal('exam-v3'), pages: z.array(examPageSchema).max(8), pageRetries: z.number().int().min(0).max(1) });
+// quotaWaits … 無料枠の分単位の上限で待った回数。ページの失敗とは別に数え、日の上限に当たったときに待ち続けないよう5回で打ち切る。
+const MAX_QUOTA_WAITS = 5;
+const checkpointSchema = z.object({ protocol: z.literal('exam-v3'), pages: z.array(examPageSchema).max(8), pageRetries: z.number().int().min(0).max(1), quotaWaits: z.number().int().min(0).max(MAX_QUOTA_WAITS).default(0) });
 registerJobHandler('analyze_exam', async job => {
   const id = (job.payload as { analysisId: string }).analysisId;
   const db = adminDb();
@@ -36,8 +38,12 @@ registerJobHandler('analyze_exam', async job => {
       const page = validateExamPage(JSON.parse(preCheck(JSON.stringify(result.data)).masked.text));
       // Save every successful page before finalization. A DB/application retry never
       // needs to pay for earlier pages again once this checkpoint has been committed.
-      return { nextStep: 'extract_or_finalize_exam', state: { protocol: 'exam-v3', pages: [...checkpoint.pages, page], pageRetries: 0 } as Json };
+      return { nextStep: 'extract_or_finalize_exam', state: { protocol: 'exam-v3', pages: [...checkpoint.pages, page], pageRetries: 0, quotaWaits: checkpoint.quotaWaits } as Json };
     } catch (error) {
+      // 1分あたりの上限に当たっただけなら、そのページの失敗ではない。窓が空くまで待ってから同じページを読む。
+      if (isQuotaError(error) && !(error instanceof BudgetExceeded) && checkpoint.quotaWaits < MAX_QUOTA_WAITS) {
+        return { nextStep: 'retry_exam_page', state: { ...checkpoint, quotaWaits: checkpoint.quotaWaits + 1 } as Json, runAfter: new Date(Date.now() + 65_000).toISOString() };
+      }
       if (!(error instanceof SafetyBlocked) && !(error instanceof BudgetExceeded) && !(error instanceof z.ZodError) && isRetryable(error) && checkpoint.pageRetries < 1) {
         return { nextStep: 'retry_exam_page', state: { ...checkpoint, pageRetries: 1 } as Json, runAfter: new Date(Date.now() + 2000).toISOString() };
       }

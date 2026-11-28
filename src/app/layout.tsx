@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { BRAND } from "@/lib/shared/branding";
 import "./globals.css";
 
@@ -21,7 +22,10 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // CSP の nonce はリクエストごとに変わる。静的に書き出したページには付けられず、
+  // スクリプトが止まるので、全ページを動的に描画する。
+  await connection();
   return (
     <html
       lang="ja"

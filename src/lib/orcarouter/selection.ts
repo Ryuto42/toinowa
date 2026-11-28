@@ -1,3 +1,5 @@
+import { GROQ_MODELS } from './groq';
+
 export type ModelClass = 'economy' | 'standard' | 'advanced' | 'vision' | 'audio' | 'exam';
 
 export function classForDifficulty(difficulty: number): Exclude<ModelClass, 'vision' | 'audio' | 'exam'> {
@@ -6,9 +8,21 @@ export function classForDifficulty(difficulty: number): Exclude<ModelClass, 'vis
 }
 
 export function modelsForClass(kind: ModelClass, config: {
+  AI_PROVIDER?: 'orcarouter' | 'groq';
   AI_ECONOMY_MODEL?: string; AI_STANDARD_MODEL?: string; AI_ADVANCED_MODEL?: string; AI_VISION_MODEL?: string;
   AI_AUDIO_MODEL?: string; AI_AUDIO_STANDARD_MODEL?: string; AI_AUDIO_ADVANCED_MODEL?: string; AI_EXAM_MODEL?: string;
 }): string[] {
+  if (config.AI_PROVIDER === 'groq') {
+    // 無料枠。文章はすべて 120b、枠が尽きたら別勘定の 20b へ逃がす。
+    // 画像を受けられるのは qwen だけなので、教材も模試も同じモデルになる。
+    const text = [GROQ_MODELS.text, GROQ_MODELS.textSpare];
+    const groq: Record<ModelClass, string[]> = {
+      economy: text, standard: text, advanced: text,
+      vision: [GROQ_MODELS.vision], exam: [GROQ_MODELS.vision],
+      audio: [GROQ_MODELS.audio, GROQ_MODELS.audioSpare],
+    };
+    return groq[kind];
+  }
   const economy = config.AI_ECONOMY_MODEL ?? 'google/gemini-2.5-flash-lite';
   const standard = config.AI_STANDARD_MODEL ?? 'google/gemini-2.5-flash';
   const advanced = config.AI_ADVANCED_MODEL ?? 'orcarouter/toinowa-advanced';

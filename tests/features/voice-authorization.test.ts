@@ -12,7 +12,7 @@ import { ForbiddenError } from '@/lib/auth/errors';
 import { encodeWav } from '@/lib/voice/record';
 async function send() {
   const audio = Buffer.from(await encodeWav(new Float32Array(160), 16000).arrayBuffer()).toString('base64');
-  return POST(new Request('http://localhost/api/voice/transcribe', { method: 'POST', body: JSON.stringify({ conversationId: '11111111-1111-4111-8111-111111111111', audio, format: 'wav' }) }));
+  return POST(new Request('http://localhost/api/voice/transcribe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ conversationId: '11111111-1111-4111-8111-111111111111', audio, format: 'wav' }) }));
 }
 beforeEach(() => { vi.clearAllMocks(); m.role = 'student'; m.get.mockResolvedValue({ student_id: 'student', state: 'active' }); m.transcribe.mockResolvedValue({ data: { text: '傾きは変化量です', hesitation: 0 } }); });
 describe('音声の会話スコープ', () => {

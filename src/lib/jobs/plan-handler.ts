@@ -60,7 +60,11 @@ const buildPlan: JobHandler = async job => {
   if (!plan) {
     const result = await curriculumAgent.run({ studentId: payload.studentId, availableMinutes: value.daily_time_limit_min ?? 30,
       masterySummary: history.text, lessonContext: `${classroom ? `対象クラス: ${classroom.name} / 科目: ${classroom.subject} / 学年: ${classroom.grade ?? value.grade}\n` : ''}${lessonContext}`.slice(0,21000),
-      previousPlan: prior.data ? JSON.stringify(prior.data).slice(0, 10000) : '',
+      // 授業記録から作るときは前の計画を渡さない。渡すと、前の計画の科目が授業内容より優先され、
+      // どの授業を渡しても同じ単元の課題が作られ続けた（実測: 日本史の授業に物理の課題）。
+      // 前の計画との関係は supersedes_plan_id で残る。評価後の次回案では従来どおり渡す。
+      // 継続の判断に要るのは単元・ねらい・理由だけ。お題の全文まで渡すと入力が倍近くになる。
+      previousPlan: prior.data && !preparation?.data ? summarizePlan(prior.data).slice(0, 3000) : '',
     }, { tenantId: job.tenant_id, traceId: job.trace_id, studentId: payload.studentId, userId: payload.requestedBy ?? null });
     if (result.meta.degraded || !result.data.tasks.length) throw new Error('学習計画を生成できませんでした。再試行します。');
     const current = history.latestDifficulty;
@@ -94,5 +98,13 @@ const buildPlan: JobHandler = async job => {
   if (work.error) throw new Error(work.error.message);
   return { nextStep: null, state: { planId: plan.id, assignmentId: work.data } };
 };
+function summarizePlan(plan: { tasks: unknown; rationale: string | null }): string {
+  const tasks = Array.isArray(plan.tasks) ? plan.tasks as Array<{ concept?: string; goal?: string; difficulty?: number }> : [];
+  return JSON.stringify({
+    tasks: tasks.map(task => ({ concept: task.concept, goal: task.goal?.slice(0, 120), difficulty: task.difficulty })),
+    rationale: plan.rationale?.slice(0, 800),
+  });
+}
+
 registerJobHandler('build_learning_plan', buildPlan);
 registerJobHandler('prepare_lesson_student', buildPlan);

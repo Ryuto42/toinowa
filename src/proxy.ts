@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { clientEnv } from '@/lib/shared/env.client';
 import type { Database } from '@/lib/database/types';
 import { roleFromClaims } from '@/lib/auth/claims';
+import { isCrossSiteRequest } from '@/lib/api/origin';
+import { contentSecurityPolicy } from '@/lib/security/csp';
 
 const protectedPrefixes = ['/student', '/teacher', '/admin'];
 
@@ -25,7 +27,19 @@ function isProtected(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  const response = NextResponse.next({ request });
+  const pathname = request.nextUrl.pathname;
+  // JSON以外（multipart・本文なし）の状態変更APIもここで弾く。JSON本文は parseJson でも確かめる。
+  if (pathname.startsWith('/api/') && !['GET', 'HEAD', 'OPTIONS'].includes(request.method) && isCrossSiteRequest(request)) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+
+  const nonce = btoa(crypto.randomUUID());
+  const csp = contentSecurityPolicy(nonce, process.env.NODE_ENV !== 'production');
+  // Next.js はリクエストヘッダの CSP から nonce を読み、自分のインラインスクリプトに付ける。
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set('Content-Security-Policy', csp);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set('Content-Security-Policy', csp);
   const supabase = createServerClient<Database>(
     clientEnv.NEXT_PUBLIC_SUPABASE_URL,
     clientEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
@@ -45,7 +59,6 @@ export async function proxy(request: NextRequest) {
   // Refresh the session and verify the JWT before applying the optimistic gate.
   const { data } = await supabase.auth.getClaims();
   const role = roleFromClaims(data?.claims?.app_role);
-  const pathname = request.nextUrl.pathname;
   if (data?.claims?.must_change_password === true && (isProtected(pathname) || pathname === '/login')) {
     return NextResponse.redirect(new URL('/change-password', request.url));
   }

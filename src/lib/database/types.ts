@@ -2826,17 +2826,6 @@ export interface Database {
         };
         Returns: Json;
       };
-      match_material_chunks: {
-        Args: {
-          p_tenant: string;
-          p_embedding: number[];
-          p_lesson?: string;
-          p_concept?: string;
-          p_limit?: number;
-          p_min_similarity?: number;
-        };
-        Returns: Json[];
-      };
       provision_tenant: {
         Args: {
           p_code: string;
@@ -2902,16 +2891,6 @@ export interface Database {
         };
         Returns: boolean;
       };
-      search_material_chunks_text: {
-        Args: {
-          p_tenant: string;
-          p_query: string;
-          p_lesson?: string;
-          p_concept?: string;
-          p_limit?: number;
-        };
-        Returns: Json[];
-      };
       set_classroom_members: {
         Args: {
           p_tenant: string;
@@ -2950,6 +2929,10 @@ export interface Database {
           p_tenant: string;
           p_student: string;
         };
+        Returns: number;
+      };
+      today_total_ai_spend: {
+        Args: Record<PropertyKey, never>;
         Returns: number;
       };
       undo_last_exchange: {
